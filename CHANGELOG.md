@@ -38,6 +38,24 @@ This project uses [semantic versioning](https://semver.org/) plus dist-tags:
 - `tests/parser.test.mjs` — recognizes `--offline`, `--refresh`, and
   the `sync` command.
 
+## [0.5.1] - 2026-07-26
+
+### Changed
+
+- **Refreshed the embedded `doctor.sh` snapshot** to `2026-07-26a` (was
+  `2026-06-23a`). This snapshot is only the offline fallback — the CLI fetches
+  the live script from `vibe-code-tours/vibecode-setup@main` at runtime — but it
+  had drifted far enough that an offline run behaved very differently from an
+  online one. Picks up two upstream fixes:
+  - `HTTP 429` from the proxy now reports as **healthy**. A 429 means the key
+    authenticated and was refused on a spend window, so treating it as a failure
+    sent rate-limited students to re-run `api-setup.sh` over a full budget.
+    `401`/`403`/no-response still fail.
+  - The Claude/API check no longer gates submission on any chapter. Keys carry
+    5h and weekly spend windows now, so a correctly-configured student can be
+    rate-limited at any moment; gating homework on a live API call failed them
+    for a budget state rather than a setup fault.
+
 ## [0.5.0]
 
 ### Added
