@@ -12,6 +12,7 @@
 #   bash doctor.sh ch-4             # ch-4 homework (team-repo report + personal repo: live/download URL, LICENSE, >=3 screenshots, product-intro slides)
 #   bash doctor.sh ch-5             # ch-5 homework (team-repo report + personal repo: Skill + Subagent, tech-stack slides, one feedback file, live URL)
 #   bash doctor.sh ch-6             # ch-6 homework (team-repo report + personal repo: closed-issue links, LICENSE, README, analytics, >=3 screenshots, public live URL, gallery slides)
+#   bash doctor.sh ch-7             # ch-7 homework (peer feedback: >=3 issues you authored on OTHER teams' repos (open or closed))
 #
 # Stages (all chapters):
 #   1. detect platform (mac | wsl | linux)
@@ -38,7 +39,7 @@
 set -u
 
 # version stamp — bump on every doctor.sh change (helps users + mentors debug which build is running)
-DOCTOR_VERSION="2026-07-05a"
+DOCTOR_VERSION="2026-07-26a"
 
 # ---------- 0. self-update ----------
 # doctor.sh updates itself from main so chapter checks can change mid-cohort.
@@ -135,6 +136,7 @@ print_debug_bundle() {
     ch-4) echo "ch4: report:${CH4_REPORT:-?} author:${CH4_AUTHOR:-?} repo:${CH4_OWNER:-?} license:${CH4_LICENSE:-?} live:${CH4_LIVE:-?} shots:${CH4_SHOTS:-?} slides:${CH4_SLIDES:-?}" ;;
     ch-5) echo "ch5: report:${CH5_REPORT:-?} author:${CH5_AUTHOR:-?} repo:${CH5_OWNER:-?} skill:${CH5_SKILL:-?} agent:${CH5_AGENT:-?} slides:${CH5_SLIDES:-?} feedback:${CH5_FEEDBACK:-?} live:${CH5_LIVE:-?}" ;;
     ch-6) echo "ch6: report:${CH6_REPORT:-?} author:${CH6_AUTHOR:-?} repo:${CH6_OWNER:-?} license:${CH6_LICENSE:-?} readme:${CH6_README:-?} shots:${CH6_SHOTS:-?} slides:${CH6_SLIDES:-?} issues:${CH6_ISSUES:-?} live:${CH6_LIVE:-?}" ;;
+    ch-7) echo "ch7: peer:${CH7_PEER:-?} count:${CH7_PEER_COUNT:-0} own:${CH7_OWN:-none}" ;;
   esac
   echo "score: ${checks_pass:-0}/${checks_total:-0}  json: ${JSON:-none}"
   echo '```'
@@ -298,7 +300,14 @@ fi
 say "Proxy / Claude API"; hr
 # ch-2/ch-3 run on the ch-2 tier, whose proxy access is intentionally blocked.
 # The proxy probe still runs (informational) but must NOT gate submission.
-PROXY_GATED=1
+#
+# TEMPORARY (2026-07-26): gated OFF for EVERY chapter — both the Claude sub and the
+# proxy API check are informational, neither blocks submission. Keys now carry 5h and
+# weekly spend windows, so a correctly-configured student can be rate-limited at any
+# moment; gating homework on that would fail them for a budget state rather than a
+# setup fault. Access also varies by chapter band now, so "no proxy" is normal for some.
+# REVERT: set PROXY_GATED=1 and keep the ch-2|ch-3 exemption below.
+PROXY_GATED=0
 case "$CHAPTER" in ch-2|ch-3) PROXY_GATED=0 ;; esac
 # connectivity pre-check — separates "no internet" from "proxy/key is wrong"
 NET=down
@@ -331,11 +340,18 @@ if [ -n "$VIBE_PROXY" ] && [ -n "$VIBE_KEY" ]; then
     -H "Content-Type: application/json" \
     -d '{"model":"mimo-v2.5","messages":[{"role":"user","content":"say ok"}],"max_tokens":5}' 2>/dev/null)
   rm -f "$_api_cfg"
-  if [ "$PROXY_HTTP" = "200" ]; then
-    CL_PROXY=ok; CL_PROXY_MSG="HTTP 200"
-  else
-    CL_PROXY_MSG="HTTP ${PROXY_HTTP:-no-response} (check VIBE_PROXY/VIBE_KEY)"
-  fi
+  case "$PROXY_HTTP" in
+    200)
+      CL_PROXY=ok; CL_PROXY_MSG="HTTP 200" ;;
+    429)
+      # 429 means the key AUTHENTICATED and was then refused on a spend window.
+      # That proves the setup is correct — reporting it as a failure sends students
+      # to re-run api-setup.sh over what is really just a full 5h/weekly budget.
+      CL_PROXY=ok
+      CL_PROXY_MSG="HTTP 429 — key is fine, spend window full (5h or weekly); retry later" ;;
+    *)
+      CL_PROXY_MSG="HTTP ${PROXY_HTTP:-no-response} (check VIBE_PROXY/VIBE_KEY)" ;;
+  esac
 fi
 # verdict: either path is enough
 if [ "$CL_OWN" = "ok" ] || [ "$CL_PROXY" = "ok" ]; then
@@ -343,7 +359,11 @@ if [ "$CL_OWN" = "ok" ] || [ "$CL_PROXY" = "ok" ]; then
   if [ "$CL_OWN" = "ok" ]; then ok "own sub (claude -p): $CL_OWN_MSG"; else warn "own sub (claude -p): $CL_OWN_MSG"; fi
   if [ "$CL_PROXY" = "ok" ]; then ok "our key (proxy): $CL_PROXY_MSG"; else warn "our key (proxy): $CL_PROXY_MSG"; fi
 elif [ "$PROXY_GATED" = 0 ]; then
-  warn "proxy blocked at $CHAPTER tier (expected) — not gating this chapter"
+  case "$CHAPTER" in
+    ch-2|ch-3) warn "proxy blocked at $CHAPTER tier (expected) — not gating this chapter" ;;
+    *)         warn "no working API right now — NOT gating your submission (temporary)"
+               warn "you can still submit; for a free fallback see 9Router in class materials" ;;
+  esac
   warn "own sub (claude -p): $CL_OWN_MSG"
   warn "our key (proxy): $CL_PROXY_MSG"
 else
@@ -968,6 +988,41 @@ EOF6
   fi
 fi
 
+# ---------- 6g. chapter 7 — team demo-ready sprint ----------
+# ch-7 gate = PEER FEEDBACK ONLY: >=PF_MIN issues you authored (open or closed) across OTHER team
+# repos. Your own team (detected via collaborator membership) is excluded.
+# Mirrors instructor scripts/check-ch7.mjs.
+CH7_PEER=fail; CH7_PEER_COUNT=0; CH7_OWN=""; CH7_PEER_URLS=""; PF_MIN=3
+if [ "$CHAPTER" = "ch-7" ]; then
+  say "Chapter 7 — peer feedback"; hr
+  if [ -z "$GH_USER" ]; then
+    fail "skipping ch-7 checks — gh not authed (run: gh auth login)"
+  else
+    # Repo list kept in parity with roster/team-repos.tsv + channels scripts/check-ch7.mjs.
+    PF_REPOS="vibe-code-tours/team-01-app vibe-code-tours/team-02-app pyone-cho/pwe vibe-code-tours/team-04-app vibe-code-tours/team-05-app vibe-code-tours/team-06-app vibecode-team7/ARGUS vibe-code-tours/team-08-app vibe-code-tours/team-09-app vibe-code-tours/team-10-app team11-hub-coder/personal-analytics SiThuTun-mdy/Dr-Note vibe-code-tours/team-13-app vibe-code-tours/team-14-app vibe-code-tours/team-15-app vibe-code-tours/team-16-app vibe-code-tours/team-17-app swan1792/Fraud_Awareness_Hub vibe-code-tours/team-19-app vibe-code-tours/team-20-app"
+    for r in $PF_REPOS; do
+      # own team? collaborator membership => skip. gh api exits 0 on 2xx (204=collaborator),
+      # non-zero on 403/404 (no push access / not a collaborator) => counted as "other".
+      if gh api "repos/$r/collaborators/$GH_USER" >/dev/null 2>&1; then
+        CH7_OWN="${CH7_OWN:+$CH7_OWN }$r"; continue
+      fi
+      urls=$(gh api "repos/$r/issues?state=all&creator=$GH_USER&per_page=100" --jq '.[]|select(.pull_request==null)|"\(.html_url) [\(.state)]"' 2>/dev/null || true)
+      [ -z "$urls" ] && continue
+      n=$(printf '%s\n' "$urls" | grep -c .)
+      CH7_PEER_COUNT=$((CH7_PEER_COUNT + n))
+      CH7_PEER_URLS="${CH7_PEER_URLS:+$CH7_PEER_URLS
+}$urls"
+    done
+    [ -n "$CH7_OWN" ] && ok "own team (excluded from peer count): $CH7_OWN"
+    if [ "$CH7_PEER_COUNT" -ge "$PF_MIN" ]; then CH7_PEER=ok; ok "peer feedback: $CH7_PEER_COUNT issue(s) authored on other teams, open or closed (need $PF_MIN)"
+    else fail "peer feedback: only $CH7_PEER_COUNT/$PF_MIN — review other teams' demos and file issues"; fi
+    if [ -n "$CH7_PEER_URLS" ]; then
+      say "  issues you filed:"
+      printf '%s\n' "$CH7_PEER_URLS" | while IFS= read -r u; do [ -n "$u" ] && echo "    - $u"; done
+    fi
+  fi
+fi
+
 # ---------- 7. results JSON ----------
 # ch1 block only when actually run (ch-1); keeps it off the ch-0 card
 CH1_JSON=""
@@ -1000,6 +1055,11 @@ if [ "$CHAPTER" = "ch-6" ]; then
   CH6_JSON="  \"ch6\": { \"team_repo\": \"$CH6_TEAM_REPO\", \"repo\": \"$CH6_REPO\", \"owner\": \"$CH6_OWNER\", \"author\": \"$CH6_AUTHOR\", \"license\": \"$CH6_LICENSE\", \"readme\": \"$CH6_README\", \"screenshots\": \"$CH6_SHOT_COUNT\", \"min_screenshots\": \"$CH6_MIN_SHOTS\", \"shots\": \"$CH6_SHOTS\", \"slides\": \"$CH6_SLIDES\", \"issues\": \"$CH6_ISSUES\", \"issue_links\": \"$CH6_ISSUE_COUNT\", \"live\": \"$CH6_LIVE\" },
 "
 fi
+CH7_JSON=""
+if [ "$CHAPTER" = "ch-7" ]; then
+  CH7_JSON="  \"ch7\": { \"peer\": \"$CH7_PEER\", \"peer_count\": \"$CH7_PEER_COUNT\", \"own\": \"$CH7_OWN\" },
+"
+fi
 cat > "$JSON" <<EOF
 {
   "version": "$DOCTOR_VERSION",
@@ -1015,7 +1075,7 @@ cat > "$JSON" <<EOF
   },
   "gh": { "auth": "$GH_AUTH", "pr_probe": "$GH_PR" },
   "proxy_api": "$CL_API",
-${CH1_JSON}${CH2_JSON}${CH3_JSON}${CH4_JSON}${CH5_JSON}${CH6_JSON}  "score": "$checks_pass/$checks_total"
+${CH1_JSON}${CH2_JSON}${CH3_JSON}${CH4_JSON}${CH5_JSON}${CH6_JSON}${CH7_JSON}  "score": "$checks_pass/$checks_total"
 }
 EOF
 ok "results json: $JSON"
@@ -1210,6 +1270,9 @@ else
       [ "$v" != "ok" ] && ch_fail=1
     done
   fi
+  if [ "$CHAPTER" = "ch-7" ]; then
+    [ "$CH7_PEER" != "ok" ] && ch_fail=1
+  fi
   {
     echo "# ${CHAPTER} check — $(date -u '+%Y-%m-%d %H:%M UTC')"
     echo
@@ -1259,6 +1322,14 @@ else
       echo "- screenshots: $CH6_SHOT_COUNT in repo (need >= $CH6_MIN_SHOTS: $CH6_SHOTS)"
       echo "- slides: $CH6_SLIDES ($CH6_SLIDES_PATH)"
       echo "- live url: $CH6_LIVE ($CH6_LIVE_URL)"
+    fi
+    if [ "$CHAPTER" = "ch-7" ]; then
+      CH7_OWN_DISP="${CH7_OWN:-none}"
+      echo "- own team(s): $CH7_OWN_DISP"
+      echo "- peer issues authored: $CH7_PEER_COUNT (need >= $PF_MIN: $CH7_PEER)"
+      if [ -n "$CH7_PEER_URLS" ]; then
+        printf '%s\n' "$CH7_PEER_URLS" | while IFS= read -r u; do [ -n "$u" ] && echo "  - $u"; done
+      fi
     fi
     echo
     echo "---"
