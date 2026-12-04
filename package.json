@@ -1,7 +1,7 @@
 {
   "name": "vibe-code-tours",
-  "version": "0.5.1",
-  "description": "Vibe Code Tours bootcamp toolkit — student + instructor CLI.",
+  "version": "0.5.2",
+  "description": "Vibe Code Tours bootcamp toolkit \u2014 student + instructor CLI.",
   "homepage": "https://vibecode.tours",
   "repository": {
     "type": "git",

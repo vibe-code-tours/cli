@@ -38,6 +38,26 @@ This project uses [semantic versioning](https://semver.org/) plus dist-tags:
 - `tests/parser.test.mjs` — recognizes `--offline`, `--refresh`, and
   the `sync` command.
 
+## [0.5.2] - 2026-12-05
+
+### Added
+
+- **Chapter guides ch-2…ch-8 now bundled** — verbatim copies of the curriculum
+  `content.md` files (same pattern as ch-0/ch-1). `guide ch-N` works for all
+  nine chapters instead of erroring with "No bundled guide for ch-2".
+- Bundle size ceiling raised **500 → 750 KiB** in CI (bundle is ~641 KiB with
+  every chapter embedded); README soft target updated 250 → 700 KiB.
+
+### Fixed
+
+- **Restored corrupted `scripts/faq/qa-pairs.jsonl`** — the vendored file had
+  been committed as ripgrep output (`67 matches in 67 files:…`) instead of
+  JSONL, so Discord Q&A search always returned zero hits. Re-vendored the 150
+  real pairs from `support-bot/qa-pairs.jsonl` and re-embedded.
+- **Dead link `https://vibecode.tours/cli` (404)** in the EN + MY
+  `skill`/`agent`/`mcp` placeholder messages now points at
+  `https://github.com/vibe-code-tours/cli`.
+
 ## [0.5.1] - 2026-07-26
 
 ### Changed
