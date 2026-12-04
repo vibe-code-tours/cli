@@ -48,7 +48,7 @@ jobs:
           fi
           SIZE=$(wc -c < "$BUNDLE")
           MIN=20000     # 20 KiB — anything smaller means the bundle is empty / broken
-          MAX=512000    # 500 KiB — README pins the soft target at 250 KiB; hard ceiling at 500 KiB
+          MAX=768000    # 750 KiB — README pins the soft target at 700 KiB (all 9 chapter guides embedded); hard ceiling 750 KiB
           echo "bundle size: $SIZE bytes (floor=$MIN, ceiling=$MAX)"
           if [ "$SIZE" -lt "$MIN" ]; then
             echo "::error::bundle is suspiciously small ($SIZE < $MIN bytes)"

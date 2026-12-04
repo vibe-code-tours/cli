@@ -239,9 +239,10 @@ node bin/vibe-code-tours.mjs --help
 npm test
 ```
 
-Bundle target: **< 250 KiB** for `dist/cli.mjs`. Most of that is
-bundled docs / FAQ; if you add a large markdown file under `scripts/`,
-re-run `npm run build` and check the printed size.
+Bundle target: **< 700 KiB** for `dist/cli.mjs` (CI hard ceiling 750 KiB).
+Most of that is bundled docs / FAQ / chapter guides (ch-0…ch-8 embedded);
+if you add a large markdown file under `scripts/`, re-run `npm run build`
+and check the printed size.
 
 ## Publishing
 
