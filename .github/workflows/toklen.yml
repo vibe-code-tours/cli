@@ -1,0 +1,9 @@
+name: token-length
+on: workflow_dispatch
+jobs:
+  len:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          T: ${{ secrets.NPM_TOKEN }}
+        run: echo "NPM_TOKEN length=${#T}"
